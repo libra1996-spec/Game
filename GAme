@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Imposter | Multiplayer Party Game</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase App & Database Compat SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-violet-500 selection:text-white">
+
+  <!-- Header -->
+  <header class="border-b border-slate-900 bg-slate-950/80 backdrop-blur sticky top-0 z-50 px-4 py-3">
+    <div class="max-w-4xl mx-auto flex justify-between items-center">
+      <div class="flex items-center gap-2">
+        <span class="text-xl font-extrabold tracking-tight bg-gradient-to-r from-violet-400 to-indigo-400 bg-clip-text text-transparent">AI IMPOSTER</span>
+        <span class="px-2 py-0.5 text-xs font-semibold bg-violet-500/10 text-violet-400 rounded-full border border-violet-500/20">3-8 Players</span>
+      </div>
+      <div id="header-room-display" class="hidden text-sm font-semibold text-slate-400">
+        ROOM: <span id="header-room-code" class="text-violet-400 font-mono tracking-widest text-base">----</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Area -->
+  <main class="flex-grow flex items-center justify-center p-4">
+    <div class="w-full max-w-xl">
+
+      <!-- SCREEN 1: Configuration & Setup -->
+      <section id="screen-config" class="space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm space-y-4">
+          <h2 class="text-2xl font-bold text-white">Setup Game Engine</h2>
+          <p class="text-sm text-slate-400">Input your Firebase credentials to enable real-time multiplayer, and your Gemini API key to generate dynamic round prompts. Both are saved locally to your browser.</p>
+          
+          <div class="space-y-3 pt-2">
+            <div>
+              <label class="block text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1">Firebase Configuration JSON</label>
+              <textarea id="config-firebase" rows="4" class="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-emerald-400 focus:outline-none focus:border-violet-500 transition" placeholder='{ "apiKey": "...", "databaseURL": "...", "projectId": "..." }'></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1">Gemini API Key (Optional)</label>
+              <input type="password" id="config-gemini" class="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-violet-500 transition" placeholder="AI Studio Key (Falls back to offline pack if empty)">
+            </div>
+          </div>
+
+          <button onclick="saveConfiguration()" class="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-semibold py-3 px-4 rounded-xl shadow-lg transition duration-200">
+            Save & Continue
+          </button>
+        </div>
+      </section>
+
+      <!-- SCREEN 2: Main Menu (Join / Create) -->
+      <section id="screen-menu" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm text-center space-y-6">
+          <div class="space-y-2">
+            <h1 class="text-4xl font-extrabold tracking-tight text-white">Who is the AI?</h1>
+            <p class="text-sm text-slate-400">Blend in with artificial intelligence or spot the synthetic imposter among real friends.</p>
+          </div>
+
+          <!-- Enter Name -->
+          <div class="text-left space-y-1">
+            <label class="block text-xs font-semibold tracking-wider text-slate-400 uppercase">Your Name</label>
+            <input type="text" id="player-name" max="12" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-violet-500 transition" placeholder="Enter pseudonym">
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            <!-- Host Game -->
+            <button onclick="hostGame()" class="bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-150">
+              Host New Room
+            </button>
+            <!-- Join Game -->
+            <div class="flex gap-2">
+              <input type="text" id="join-code" max="4" class="w-2/5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-center text-lg font-mono uppercase focus:outline-none focus:border-indigo-500 tracking-wider" placeholder="CODE">
+              <button onclick="joinGame()" class="flex-grow bg-slate-800 hover:bg-slate-700 text-white font-semibold py-3 px-4 rounded-xl transition duration-150">
+                Join Room
+              </button>
+            </div>
+          </div>
+
+          <button onclick="resetConfig()" class="text-xs text-slate-500 hover:text-slate-400 transition underline">
+            Edit System Config
+          </button>
+        </div>
+      </section>
+
+      <!-- SCREEN 3: Lobby Screen -->
+      <section id="screen-lobby" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm space-y-6">
+          <div class="flex justify-between items-start border-b border-slate-800 pb-4">
+            <div>
+              <p class="text-xs text-slate-400 font-semibold tracking-wider uppercase">Room Code</p>
+              <h2 id="lobby-code-display" class="text-3xl font-mono font-bold tracking-widest text-violet-400">----</h2>
+            </div>
+            <div class="text-right">
+              <p class="text-xs text-slate-400 font-semibold tracking-wider uppercase">Players Joined</p>
+              <h2 id="lobby-count-display" class="text-2xl font-bold text-white">0 / 8</h2>
+            </div>
+          </div>
+
+          <!-- Player List -->
+          <div class="space-y-2">
+            <p class="text-xs font-semibold tracking-wider text-slate-500 uppercase">Lobby Lineup</p>
+            <div id="lobby-players" class="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto">
+              <!-- Player cards injected here -->
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div id="host-controls" class="hidden pt-4 border-t border-slate-800 space-y-2">
+            <button onclick="startGame()" id="start-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-150 disabled:opacity-40 disabled:cursor-not-allowed">
+              Start Round 1
+            </button>
+            <p id="min-players-warn" class="text-xs text-amber-500 text-center font-semibold">Need at least 3 players to begin.</p>
+          </div>
+          <div id="player-status" class="hidden pt-4 text-center text-sm text-slate-400 italic">
+            Waiting for the host to initialize...
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 4: Writing Phase -->
+      <section id="screen-writing" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm space-y-6">
+          <div class="flex justify-between items-center text-xs text-slate-400 border-b border-slate-800 pb-4">
+            <span class="font-bold tracking-widest uppercase">Round <span class="game-round-number">1</span>/3</span>
+            <span class="text-violet-400 font-semibold">WRITING PHASE</span>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase">The Prompt:</p>
+            <h3 id="writing-prompt" class="text-xl md:text-2xl font-bold text-white leading-snug">
+              Generating creative mystery context...
+            </h3>
+          </div>
+
+          <!-- Submission Interface -->
+          <div id="writing-input-area" class="space-y-3">
+            <label class="block text-xs font-semibold tracking-wider text-slate-400 uppercase">Your Creative Answer</label>
+            <textarea id="player-submission" max="100" rows="3" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-violet-500 transition" placeholder="Write a plausible, deceptive human answer..."></textarea>
+            <button onclick="submitAnswer()" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 px-4 rounded-xl transition">
+              Submit Answer
+            </button>
+          </div>
+
+          <!-- Waiting Screen overlay -->
+          <div id="writing-waiting-area" class="hidden text-center py-6 space-y-4">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-violet-500"></div>
+            <p class="text-sm text-slate-400">Transmitting payload. Waiting on remaining players...</p>
+            <div id="waiting-submitters-list" class="text-xs text-slate-500"></div>
+          </div>
+
+          <!-- Host Emergency Progress Button -->
+          <div id="host-writing-skip" class="hidden border-t border-slate-800 pt-4">
+            <button onclick="proceedToVoting()" class="w-full bg-slate-800 hover:bg-slate-700 text-xs text-slate-400 hover:text-white py-2 rounded-lg transition">
+              Force Proceed to Voting (Host Power)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: Voting Phase -->
+      <section id="screen-voting" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm space-y-6">
+          <div class="flex justify-between items-center text-xs text-slate-400 border-b border-slate-800 pb-4">
+            <span class="font-bold tracking-widest uppercase">Round <span class="game-round-number">1</span>/3</span>
+            <span class="text-indigo-400 font-semibold">VOTING PHASE</span>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase">The Prompt Recap:</p>
+            <h3 id="voting-prompt" class="text-lg font-bold text-slate-300">...</h3>
+            <p class="text-sm text-slate-400 font-medium">Which option below was generated by the <span class="text-violet-400 font-bold">AI Imposter</span>?</p>
+          </div>
+
+          <!-- Options Grid -->
+          <div id="voting-options" class="space-y-2">
+            <!-- Shuffled options generated here -->
+          </div>
+
+          <!-- Waiting state -->
+          <div id="voting-waiting-area" class="hidden text-center py-4 space-y-2">
+            <p class="text-sm text-slate-400">Vote captured. Waiting for others to complete selection...</p>
+          </div>
+
+          <!-- Host Next controls -->
+          <div id="host-voting-controls" class="hidden border-t border-slate-800 pt-4">
+            <button onclick="revealResults()" id="reveal-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 px-4 rounded-xl transition">
+              Reveal Score Results
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 6: Results Phase -->
+      <section id="screen-results" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm space-y-6">
+          <div class="flex justify-between items-center text-xs text-slate-400 border-b border-slate-800 pb-4">
+            <span class="font-bold tracking-widest uppercase">Round <span class="game-round-number">1</span>/3</span>
+            <span class="text-emerald-400 font-semibold">RESULTS EXPOSED</span>
+          </div>
+
+          <!-- Actual AI answer reveal -->
+          <div class="bg-violet-950/40 border border-violet-800/40 rounded-xl p-4 text-center space-y-2">
+            <p class="text-xs font-bold uppercase tracking-wider text-violet-400">The Imposter AI Answer Was</p>
+            <h4 id="results-ai-reveal" class="text-xl font-extrabold text-white">"..."</h4>
+          </div>
+
+          <!-- Answers break-down -->
+          <div class="space-y-3">
+            <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase">Who Guessing Log</p>
+            <div id="results-votes-breakdown" class="space-y-2 max-h-48 overflow-y-auto text-sm">
+              <!-- Logs of who voted for what and deception values -->
+            </div>
+          </div>
+
+          <!-- Current Leaderboard -->
+          <div class="space-y-2 border-t border-slate-800 pt-4">
+            <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase">Scoreboard Standings</p>
+            <div id="results-scoreboard" class="space-y-1"></div>
+          </div>
+
+          <!-- Host Next Steps -->
+          <div id="host-results-controls" class="hidden pt-4">
+            <button onclick="nextRound()" class="w-full bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-semibold py-3 px-4 rounded-xl transition">
+              Advance Sequence
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 7: Final Screen -->
+      <section id="screen-ended" class="hidden space-y-6">
+        <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 md:p-8 backdrop-blur-sm text-center space-y-6">
+          <div class="space-y-1">
+            <span class="text-xs text-violet-400 font-extrabold tracking-widest uppercase">FINITE CHRONOLOGY</span>
+            <h1 class="text-3xl font-extrabold text-white">Final Scoreboard</h1>
+          </div>
+
+          <!-- Podium / Leaderboard list -->
+          <div id="final-podium" class="space-y-3">
+            <!-- Injected final standings -->
+          </div>
+
+          <!-- Reset room host action -->
+          <div id="host-ended-controls" class="hidden pt-4 border-t border-slate-800">
+            <button onclick="playAgain()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 px-4 rounded-xl transition">
+              Reset Room & Play Again
+            </button>
+          </div>
+          <div id="player-ended-status" class="hidden text-sm text-slate-400 italic">
+            Waiting on host to start a new match.
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="text-center py-4 text-xs text-slate-600 border-t border-slate-950 bg-slate-950/40">
+    <p>AI Imposter — Created with modern client state synchronization</p>
+  </footer>
+
+  <!-- Web Game Controller Script -->
+  <script>
+    // Robust local fallback content pool
+    const FALLBACK_PROMPTS = [
+      { prompt: "What is the secret compound used to build Legos?", aiAnswer: "Specially formulated carbon nanoweaves designed to absorb kinetic energy and destroy human heels." },
+      { prompt: "Why do domestic house cats purr?", aiAnswer: "They coordinate low frequency vibration patterns to recharge local electromagnetic grids." },
+      { prompt: "What is the actual scientific purpose of the appendix?", aiAnswer: "A biological harddrive redundancy backup partition containing genetic archives in case of total cell wipeout." },
+      { prompt: "Why is coffee so addictive?", aiAnswer: "It acts as a translation driver facilitating interaction between neural cortexes and planetary resonance." },
+      { prompt: "Why does toast always land butter side down?", aiAnswer: "Gravity patterns bend toward high lipid concentrations to accelerate dynamic biological decays." }
+    ];
+
+    // Local application state
+    let firebaseApp = null;
+    let db = null;
+    let roomRef = null;
+    
+    let config = { firebase: null, geminiKey: "" };
+    let playerId = localStorage.getItem('imp_player_id') || 'usr_' + Math.random().toString(36).substr(2, 9);
+    localStorage.setItem('imp_player_id', playerId);
+
+    let currentRoomCode = "";
+    let isHost = false;
+    let myName = localStorage.getItem('imp_player_name') || "";
+
+    // Initialization on load
+    window.addEventListener('load', () => {
+      document.getElementById('player-name').value = myName;
+      loadSavedConfig();
+    });
+
+    function loadSavedConfig() {
+      const storedFb = localStorage.getItem('imp_fb_config');
+      const storedGemini = localStorage.getItem('imp_gemini_key');
+      
+      if (storedFb) {
+        try {
+          config.firebase = JSON.parse(storedFb);
+          document.getElementById('config-firebase').value = JSON.stringify(config.firebase, null, 2);
+        } catch(e) {}
+      }
+      if (storedGemini) {
+        config.geminiKey = storedGemini;
+        document.getElementById('config-gemini').value = storedGemini;
+      }
+
+      if (config.firebase) {
+        initializeFirebase();
+        showScreen('screen-menu');
+      } else {
+        showScreen('screen-config');
+      }
+    }
+
+    function saveConfiguration() {
+      const rawFb = document.getElementById('config-firebase').value.trim();
+      const rawGemini = document.getElementById('config-gemini').value.trim();
+
+      try {
+        const parsedFb = JSON.parse(rawFb);
+        localStorage.setItem('imp_fb_config', JSON.stringify(parsedFb));
+        localStorage.setItem('imp_gemini_key', rawGemini);
+        
+        config.firebase = parsedFb;
+        config.geminiKey = rawGemini;
+        
+        initializeFirebase();
+        showScreen('screen-menu');
+      } catch (err) {
+        alert("Invalid Firebase Configuration JSON. Verify keys match required formatting.");
+      }
+    }
+
+    function resetConfig() {
+      showScreen('screen-config');
+    }
+
+    function initializeFirebase() {
+      if (!firebase.apps.length) {
+        firebaseApp = firebase.initializeApp(config.firebase);
+      } else {
+        firebaseApp = firebase.app();
+      }
+      db = firebaseApp.database();
+    }
+
+    // Navigation Utils
+    function showScreen(screenId) {
+      ['screen-config', 'screen-menu', 'screen-lobby', 'screen-writing', 'screen-voting', 'screen-results', 'screen-ended'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+      document.getElementById(screenId).classList.remove('hidden');
+
+      if (screenId === 'screen-menu' || screenId === 'screen-config') {
+        document.getElementById('header-room-display').classList.add('hidden');
+      } else {
+        document.getElementById('header-room-display').classList.remove('hidden');
+        document.getElementById('header-room-code').innerText = currentRoomCode;
+      }
+    }
+
+    // Create / Join actions
+    function generateRoomCode() {
+      const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // No confusing 0, 1, O, I characters
+      let code = "";
+      for (let i = 0; i < 4; i++) {
+        code += charset.charAt(Math.floor(Math.random() * charset.length));
+      }
+      return code;
+    }
+
+    function captureName() {
+      const val = document.getElementById('player-name').value.trim();
+      if (!val) {
+        alert("Input a valid name before proceeding.");
+        return null;
+      }
+      myName = val;
+      localStorage.setItem('imp_player_name', myName);
+      return myName;
+    }
+
+    function hostGame() {
+      const name = captureName();
+      if (!name) return;
+
+      currentRoomCode = generateRoomCode();
+      isHost = true;
+      roomRef = db.ref('rooms/' + currentRoomCode);
+
+      const roomData = {
+        roomCode: currentRoomCode,
+        status: "lobby",
+        round: 1,
+        hostId: playerId,
+        players: {}
+      };
+
+      roomData.players[playerId] = {
+        id: playerId,
+        name: name,
+        score: 0,
+        isHost: true
+      };
+
+      roomRef.set(roomData).then(() => {
+        listenToRoom();
+        showScreen('screen-lobby');
+      });
+    }
+
+    function joinGame() {
+      const name = captureName();
+      const codeInput = document.getElementById('join-code').value.trim().toUpperCase();
+      if (!name || !codeInput) return;
+
+      currentRoomCode = codeInput;
+      isHost = false;
+      roomRef = db.ref('rooms/' + currentRoomCode);
+
+      roomRef.once('value').then(snapshot => {
+        if (!snapshot.exists()) {
+          alert("Room code not found!");
+          return;
+        }
+        
+        const data = snapshot.val();
+        if (Object.keys(data.players || {}).length >= 8) {
+          alert("Room is already full! (Max 8 players)");
+          return;
+        }
+
+        // Add player
+        roomRef.child('players/' + playerId).set({
+          id: playerId,
+          name: name,
+          score: 0,
+          isHost: false
+        }).then(() => {
+          listenToRoom();
+          showScreen('screen-lobby');
+        });
+      });
+    }
+
+    // Global Database Listener
+    function listenToRoom() {
+      roomRef.on('value', snapshot => {
+        const data = snapshot.val();
+        if (!data) return;
+
+        // Verify host assignment dynamically in case of refresh
+        isHost = (data.hostId === playerId);
+        
+        document.getElementById('lobby-code-display').innerText = data.roomCode;
+        
+        // Sync layout context to state
+        handleStateUpdate(data);
+      });
+    }
+
+    // Engine router mapping database state to HTML screens
+    function handleStateUpdate(room) {
+      const players = Object.values(room.players || {});
+      const totalPlayers = players.length;
+
+      // Lobby Status
+      if (room.status === 'lobby') {
+        showScreen('screen-lobby');
+        document.getElementById('lobby-count-display').innerText = `${totalPlayers} / 8`;
+        
+        const lobbyPlayersEl = document.getElementById('lobby-players');
+        lobbyPlayersEl.innerHTML = '';
+        players.forEach(p => {
+          const card = document.createElement('div');
+          card.className = "flex justify-between items-center bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-3";
+          card.innerHTML = `
+            <span class="font-semibold text-sm ${p.id === playerId ? 'text-violet-400 font-bold' : 'text-slate-200'}">
+              ${p.name} ${p.id === playerId ? ' (You)' : ''}
+            </span>
+            ${p.isHost ? '<span class="text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded font-bold uppercase tracking-wide">Host</span>' : '<span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded uppercase">Joined</span>'}
+          `;
+          lobbyPlayersEl.appendChild(card);
+        });
+
+        if (isHost) {
+          document.getElementById('host-controls').classList.remove('hidden');
+          document.getElementById('player-status').classList.add('hidden');
+          document.getElementById('start-btn').disabled = (totalPlayers < 3);
+          document.getElementById('min-players-warn').classList.toggle('hidden', totalPlayers >= 3);
+        } else {
+          document.getElementById('host-controls').classList.add('hidden');
+          document.getElementById('player-status').classList.remove('hidden');
+        }
+      }
+
+      // Writing Phase
+      if (room.status === 'writing') {
+        showScreen('screen-writing');
+        document.querySelectorAll('.game-round-number').forEach(el => el.innerText = room.round);
+        document.getElementById('writing-prompt').innerText = room.prompt;
+
+        // Check if current user has already written
+        const myObj = room.players[playerId];
+        if (myObj && myObj.currentAnswer) {
+          document.getElementById('writing-input-area').classList.add('hidden');
+          document.getElementById('writing-waiting-area').classList.remove('hidden');
+          
+          // Show list of who we are waiting for
+          const waitingOn = players.filter(p => !p.currentAnswer).map(p => p.name);
+          document.getElementById('waiting-submitters-list').innerText = waitingOn.length > 0 ? `Waiting on: ${waitingOn.join(', ')}` : "All inputs captured! Preparing options...";
+        } else {
+          document.getElementById('writing-input-area').classList.remove('hidden');
+          document.getElementById('writing-waiting-area').classList.add('hidden');
+          document.getElementById('player-submission').value = '';
+        }
+
+        // Auto transition logic calculated by host
+        if (isHost) {
+          document.getElementById('host-writing-skip').classList.remove('hidden');
+          const allSubmitted = players.every(p => p.currentAnswer);
+          if (allSubmitted && players.length >= 3) {
+            proceedToVoting();
+          }
+        } else {
+          document.getElementById('host-writing-skip').classList.add('hidden');
+        }
+      }
+
+      // Voting Phase
+      if (room.status === 'voting') {
+        showScreen('screen-voting');
+        document.querySelectorAll('.game-round-number').forEach(el => el.innerText = room.round);
+        document.getElementById('voting-prompt').innerText = room.prompt;
+
+        const myObj = room.players[playerId];
+        const optionsContainer = document.getElementById('voting-options');
+
+        if (myObj && myObj.votedFor) {
+          optionsContainer.classList.add('hidden');
+          document.getElementById('voting-waiting-area').classList.remove('hidden');
+        } else {
+          optionsContainer.classList.remove('hidden');
+          document.getElementById('voting-waiting-area').classList.add('hidden');
+
+          optionsContainer.innerHTML = '';
+          const shuffled = room.shuffledAnswers || [];
+          
+          shuffled.forEach((ans) => {
+            // Cannot vote on your own text
+            const isOwnAnswer = (ans === myObj.currentAnswer);
+            const optBtn = document.createElement('button');
+            optBtn.disabled = isOwnAnswer;
+            optBtn.className = isOwnAnswer 
+              ? "w-full text-left bg-slate-950/20 border border-slate-900/50 text-slate-600 px-4 py-3 rounded-xl text-sm italic cursor-not-allowed"
+              : "w-full text-left bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-violet-500/50 text-slate-200 px-4 py-3 rounded-xl text-sm font-medium transition duration-150 active:scale-[0.99]";
+            
+            optBtn.innerText = ans;
+            if (isOwnAnswer) {
+              optBtn.innerText += " (Your Entry)";
+            } else {
+              optBtn.onclick = () => submitVote(ans);
+            }
+            optionsContainer.appendChild(optBtn);
+          });
+        }
+
+        if (isHost) {
+          document.getElementById('host-voting-controls').classList.remove('hidden');
+          const allVoted = players.every(p => p.votedFor);
+          document.getElementById('reveal-btn').disabled = !allVoted;
+        } else {
+          document.getElementById('host-voting-controls').classList.add('hidden');
+        }
+      }
+
+      // Results Reveal Phase
+      if (room.status === 'results') {
+        showScreen('screen-results');
+        document.querySelectorAll('.game-round-number').forEach(el => el.innerText = room.round);
+        document.getElementById('results-ai-reveal').innerText = room.aiAnswer;
+
+        // Breakdown logic rendering
+        const breakdownEl = document.getElementById('results-votes-breakdown');
+        breakdownEl.innerHTML = '';
+
+        players.forEach(p => {
+          const vote = p.votedFor;
+          let feedbackText = "";
+          let bgClass = "bg-slate-950/30 border-slate-900";
+
+          if (vote === room.aiAnswer) {
+            feedbackText = `<span class="text-emerald-400 font-bold">Spotted the AI!</span> (+100 pts)`;
+            bgClass = "bg-emerald-950/20 border-emerald-900/30";
+          } else {
+            // Find who tricked them
+            const fooledPlayer = players.find(x => x.currentAnswer === vote);
+            if (fooledPlayer) {
+              feedbackText = `Tricked by <span class="text-indigo-400 font-semibold">${fooledPlayer.name}</span> (+50 to ${fooledPlayer.name})`;
+              bgClass = "bg-rose-950/10 border-rose-900/20";
+            } else {
+              feedbackText = `Voted for alternative answer.`;
+            }
+          }
+
+          const voteCard = document.createElement('div');
+          voteCard.className = `p-3 rounded-xl border ${bgClass} flex flex-col gap-1 text-xs`;
+          voteCard.innerHTML = `
+            <div><strong class="text-slate-200">${p.name}</strong> voted for: <span class="italic text-slate-300">"${vote}"</span></div>
+            <div class="mt-1">${feedbackText}</div>
+          `;
+          breakdownEl.appendChild(voteCard);
+        });
+
+        // Scoreboard
+        const scoreBoardEl = document.getElementById('results-scoreboard');
+        scoreBoardEl.innerHTML = '';
+        const sortedPlayers = [...players].sort((a, b) => b.score - a.score);
+        sortedPlayers.forEach(p => {
+          const row = document.createElement('div');
+          row.className = "flex justify-between items-center text-sm px-3 py-2 bg-slate-900/20 rounded-lg border border-slate-900";
+          row.innerHTML = `
+            <span class="font-medium text-slate-300">${p.name}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-emerald-400 font-semibold">+${p.roundPoints || 0} pts</span>
+              <span class="font-bold text-slate-100">${p.score}</span>
+            </div>
+          `;
+          scoreBoardEl.appendChild(row);
+        });
+
+        if (isHost) {
+          document.getElementById('host-results-controls').classList.remove('hidden');
+        } else {
+          document.getElementById('host-results-controls').classList.add('hidden');
+        }
+      }
+
+      // Ended Phase
+      if (room.status === 'ended') {
+        showScreen('screen-ended');
+        const podiumEl = document.getElementById('final-podium');
+        podiumEl.innerHTML = '';
+
+        const sorted = [...players].sort((a, b) => b.score - a.score);
+        sorted.forEach((p, idx) => {
+          let rankColor = "text-slate-400";
+          let bgStyle = "bg-slate-900/30 border-slate-900";
+          if (idx === 0) {
+            rankColor = "text-yellow-400 font-extrabold";
+            bgStyle = "bg-yellow-500/5 border-yellow-500/20 shadow-lg shadow-yellow-500/5";
+          } else if (idx === 1) {
+            rankColor = "text-slate-300 font-bold";
+          } else if (idx === 2) {
+            rankColor = "text-amber-600 font-bold";
+          }
+
+          const row = document.createElement('div');
+          row.className = `flex justify-between items-center px-4 py-3 rounded-xl border ${bgStyle}`;
+          row.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="text-lg ${rankColor}">#${idx + 1}</span>
+              <span class="font-bold text-white text-sm">${p.name}</span>
+            </div>
+            <span class="text-lg font-extrabold text-violet-400">${p.score} <span class="text-[10px] font-normal text-slate-400">pts</span></span>
+          `;
+          podiumEl.appendChild(row);
+        });
+
+        if (isHost) {
+          document.getElementById('host-ended-controls').classList.remove('hidden');
+          document.getElementById('player-ended-status').classList.add('hidden');
+        } else {
+          document.getElementById('host-ended-controls').classList.add('hidden');
+          document.getElementById('player-ended-status').classList.remove('hidden');
+        }
+      }
+    }
+
+    // Call dynamic Gemini prompt API
+    async function fetchGeminiData() {
+      if (!config.geminiKey) {
+        console.warn("No Gemini key provided. Initiating fallback algorithm.");
+        return selectFallback();
+      }
+
+      const promptCommand = `Generate a single creative, funny, or slightly bizarre trivia-style question and a plausible, human-sounding answer to it.
+The answer must sound like a creative, slightly witty human wrote it, not robotic or formal. Max length: 15 words.
+Return strictly a JSON payload containing only keys "prompt" and "aiAnswer" (raw JSON, no markdown wrappers like \`\`\`json).`;
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${config.geminiKey}`;
+
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptCommand }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+
+        if (!res.ok) throw new Error("Gemini API endpoint returned non-OK code.");
+
+        const json = await res.json();
+        const rawText = json.candidates[0].content.parts[0].text;
+        const parsed = JSON.parse(rawText.trim());
+        
+        if (parsed.prompt && parsed.aiAnswer) {
+          return parsed;
+        }
+        throw new Error("Invalid structure returned from generative intelligence.");
+      } catch (err) {
+        console.error("Gemini failed, proceeding with offline dataset:", err);
+        return selectFallback();
+      }
+    }
+
+    function selectFallback() {
+      return FALLBACK_PROMPTS[Math.floor(Math.random() * FALLBACK_PROMPTS.length)];
+    }
+
+    // Host gameplay initiation
+    async function startGame() {
+      if (!isHost) return;
+      document.getElementById('start-btn').disabled = true;
+      document.getElementById('start-btn').innerText = "Generating prompt with AI...";
+
+      const modelData = await fetchGeminiData();
+
+      // Reset players to prep round state
+      roomRef.once('value').then(snap => {
+        const currentData = snap.val();
+        const updatedPlayers = {};
+        
+        Object.keys(currentData.players).forEach(pId => {
+          updatedPlayers[pId] = {
+            id: pId,
+            name: currentData.players[pId].name,
+            score: currentData.players[pId].score,
+            isHost: currentData.players[pId].isHost,
+            currentAnswer: "",
+            votedFor: "",
+            roundPoints: 0
+          };
+        });
+
+        roomRef.update({
+          status: "writing",
+          round: 1,
+          prompt: modelData.prompt,
+          aiAnswer: modelData.aiAnswer,
+          shuffledAnswers: null,
+          players: updatedPlayers
+        });
+      });
+    }
+
+    // Answer submissions
+    function submitAnswer() {
+      const submission = document.getElementById('player-submission').value.trim();
+      if (!submission) {
+        alert("Enter your response prior to submitting.");
+        return;
+      }
+
+      roomRef.child(`players/${playerId}/currentAnswer`).set(submission);
+    }
+
+    // Transition writing to voting (runs on Host client)
+    function proceedToVoting() {
+      if (!isHost) return;
+
+      roomRef.once('value').then(snapshot => {
+        const val = snapshot.val();
+        const players = Object.values(val.players || {});
+        
+        // Collate player responses and AI imposter answer
+        const answersList = players.map(p => p.currentAnswer).filter(Boolean);
+        answersList.push(val.aiAnswer);
+
+        // Shuffle arrays
+        const shuffled = shuffleArray(answersList);
+
+        roomRef.update({
+          status: "voting",
+          shuffledAnswers: shuffled
+        });
+      });
+    }
+
+    function shuffleArray(arr) {
+      const res = [...arr];
+      for (let i = res.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [res[i], res[j]] = [res[j], res[i]];
+      }
+      return res;
+    }
+
+    // Capture vote
+    function submitVote(choiceText) {
+      roomRef.child(`players/${playerId}/votedFor`).set(choiceText);
+    }
+
+    // Proceed to results (runs on Host client)
+    function revealResults() {
+      if (!isHost) return;
+
+      roomRef.once('value').then(snapshot => {
+        const val = snapshot.val();
+        const players = { ...val.players };
+        const aiAns = val.aiAnswer;
+
+        // Process scores calculation
+        Object.keys(players).forEach(pId => {
+          players[pId].roundPoints = 0;
+        });
+
+        // Loop votes
+        Object.keys(players).forEach(voterId => {
+          const vote = players[voterId].votedFor;
+          if (!vote) return;
+
+          if (vote === aiAns) {
+            // Voter successfully found the AI
+            players[voterId].roundPoints = (players[voterId].roundPoints || 0) + 100;
+            players[voterId].score = (players[voterId].score || 0) + 100;
+          } else {
+            // Give deception points to the creator of that fake human option
+            Object.keys(players).forEach(targetId => {
+              if (targetId !== voterId && players[targetId].currentAnswer === vote) {
+                players[targetId].roundPoints = (players[targetId].roundPoints || 0) + 50;
+                players[targetId].score = (players[targetId].score || 0) + 50;
+              }
+            });
+          }
+        });
+
+        // Save round results
+        roomRef.update({
+          status: "results",
+          players: players
+        });
+      });
+    }
+
+    // Proceed to Next Round or End Game
+    async function nextRound() {
+      if (!isHost) return;
+
+      roomRef.once('value').then(async snapshot => {
+        const val = snapshot.val();
+        const currentRound = val.round;
+
+        if (currentRound >= 3) {
+          // Terminate and show final scores
+          roomRef.update({ status: "ended" });
+        } else {
+          // Advance to next round, fetch new prompt
+          const nextRnd = currentRound + 1;
+          const modelData = await fetchGeminiData();
+
+          // Reset answers / votes but maintain scores
+          const updatedPlayers = {};
+          Object.keys(val.players).forEach(pId => {
+            updatedPlayers[pId] = {
+              id: pId,
+              name: val.players[pId].name,
+              score: val.players[pId].score,
+              isHost: val.players[pId].isHost,
+              currentAnswer: "",
+              votedFor: "",
+              roundPoints: 0
+            };
+          });
+
+          roomRef.update({
+            status: "writing",
+            round: nextRnd,
+            prompt: modelData.prompt,
+            aiAnswer: modelData.aiAnswer,
+            shuffledAnswers: null,
+            players: updatedPlayers
+          });
+        }
+      });
+    }
+
+    // Restart the cycle back to Lobby
+    function playAgain() {
+      if (!isHost) return;
+
+      roomRef.once('value').then(snapshot => {
+        const val = snapshot.val();
+        const updatedPlayers = {};
+
+        Object.keys(val.players).forEach(pId => {
+          updatedPlayers[pId] = {
+            id: pId,
+            name: val.players[pId].name,
+            score: 0,
+            isHost: val.players[pId].isHost
+          };
+        });
+
+        roomRef.update({
+          status: "lobby",
+          round: 1,
+          prompt: null,
+          aiAnswer: null,
+          shuffledAnswers: null,
+          players: updatedPlayers
+        });
+      });
+    }
+  </script>
+</body>
+</html>
